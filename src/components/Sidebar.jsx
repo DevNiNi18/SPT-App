@@ -124,7 +124,7 @@ const Sidebar = () => {
             )}
           </NavLink>
 
-          <NavLink
+          {/* <NavLink
             to="/settings"
             onClick={() => setMobileOpen(false)}
             className={({ isActive }) =>
@@ -143,7 +143,7 @@ const Sidebar = () => {
             {!collapsed && (
               <span className="font-semibold whitespace-nowrap">Settings</span>
             )}
-          </NavLink>
+          </NavLink> */}
         </nav>
 
         {/* Footer - User Info & Logout */}
