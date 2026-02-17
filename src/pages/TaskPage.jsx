@@ -5,7 +5,7 @@ import { Icon } from "@iconify/react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { supabase } from "../lib/supabase";
+import { getTasks, createTask, updateTask, deleteTask } from "../lib/data";
 
 const TaskPage = () => {
   // state controlling the form
@@ -34,7 +34,7 @@ const TaskPage = () => {
     resolver: zodResolver(taskFormSchema),
   });
 
-  // Fetch tasks and calculate progress
+  // Fetch tasks from IndexedDB
   useEffect(() => {
     if (!state?.id) return;
 
@@ -42,24 +42,11 @@ const TaskPage = () => {
       try {
         setLoading(true);
         setError("");
-
-        const { data: tasks, error: tasksError } = await supabase
-          .from("tasks")
-          .select("*")
-          .eq("project_id", state.id)
-          .order("created_at", { ascending: false });
-
-        if (tasksError) throw tasksError;
-
+        const tasks = await getTasks(state.id);
         setTaskData(tasks || []);
-
-        // Calculate progress
         const totalTasks = tasks?.length || 0;
-        const completedTasks =
-          tasks?.filter((task) => task.completed).length || 0;
-        const calculatedProgress =
-          totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-        setProgress(calculatedProgress);
+        const completedTasks = tasks?.filter((t) => t.completed).length || 0;
+        setProgress(totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0);
       } catch (err) {
         console.error("Error fetching tasks:", err);
         setError(err.message || "Failed to load tasks");
@@ -73,35 +60,16 @@ const TaskPage = () => {
 
   const onSubmit = async (data) => {
     if (!state?.id) return;
-
     setIsSubmitting(true);
     setError("");
-
     try {
-      const { data: newTask, error: insertError } = await supabase
-        .from("tasks")
-        .insert([
-          {
-            project_id: state.id,
-            title: data.addNewTask,
-      completed: false,
-          },
-        ])
-        .select()
-        .single();
-
-      if (insertError) throw insertError;
-
-      // Add to local state
+      const newTask = await createTask(state.id, { title: data.addNewTask, completed: false });
       setTaskData((prev) => [newTask, ...prev]);
-      
-      // Recalculate progress
       const totalTasks = taskData.length + 1;
       const completedTasks = taskData.filter((t) => t.completed).length;
       setProgress(Math.round((completedTasks / totalTasks) * 100));
-
-    setTaskFormModal(false);
-    reset();
+      setTaskFormModal(false);
+      reset();
     } catch (err) {
       console.error("Error creating task:", err);
       setError(err.message || "Failed to create task");
@@ -112,23 +80,12 @@ const TaskPage = () => {
 
   const handleDelete = async (id) => {
     try {
-      const { error: deleteError } = await supabase
-        .from("tasks")
-        .delete()
-        .eq("id", id);
-
-      if (deleteError) throw deleteError;
-
-      // Remove from local state
+      await deleteTask(id);
       const updatedTasks = taskData.filter((task) => task.id !== id);
       setTaskData(updatedTasks);
-
-      // Recalculate progress
       const totalTasks = updatedTasks.length;
       const completedTasks = updatedTasks.filter((t) => t.completed).length;
-      const calculatedProgress =
-        totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-      setProgress(calculatedProgress);
+      setProgress(totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0);
     } catch (err) {
       console.error("Error deleting task:", err);
       setError(err.message || "Failed to delete task");
@@ -137,25 +94,14 @@ const TaskPage = () => {
 
   const handleToggleComplete = async (taskId, currentCompleted) => {
     try {
-      const { error: updateError } = await supabase
-        .from("tasks")
-        .update({ completed: !currentCompleted })
-        .eq("id", taskId);
-
-      if (updateError) throw updateError;
-
-      // Update local state
+      await updateTask(taskId, { completed: !currentCompleted });
       const updatedTasks = taskData.map((task) =>
         task.id === taskId ? { ...task, completed: !currentCompleted } : task
       );
       setTaskData(updatedTasks);
-
-      // Recalculate progress
       const totalTasks = updatedTasks.length;
       const completedTasks = updatedTasks.filter((t) => t.completed).length;
-      const calculatedProgress =
-        totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-      setProgress(calculatedProgress);
+      setProgress(totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0);
     } catch (err) {
       console.error("Error updating task:", err);
       setError(err.message || "Failed to update task");

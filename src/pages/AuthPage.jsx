@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Icon } from "@iconify/react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -12,8 +12,20 @@ const AuthPage = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [authError, setAuthError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
   const { signIn, signUp } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   const loginSchema = z.object({
     email: z.string().min(1, "Email is required").email("Invalid Email"),
@@ -107,6 +119,15 @@ const AuthPage = () => {
         <h4 className="text-lg sm:text-xl font-semibold mb-2">
           {isLogin ? "Login to Your Account" : "Create Your Account"}
         </h4>
+
+        {!isOnline && isLogin && (
+          <div className="w-full max-w-sm mb-4 p-3 rounded-md text-sm bg-yellow-50 text-yellow-800 border border-yellow-200">
+            <div className="flex items-center gap-2">
+              <Icon icon="mdi:wifi-off" className="w-4 h-4" />
+              <span>You're offline. Sign-in is only available for an account previously used on this device.</span>
+            </div>
+          </div>
+        )}
 
         {authError && (
           <div
