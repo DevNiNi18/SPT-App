@@ -5,7 +5,8 @@ import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { getProjects, createProject, deleteProject } from "../lib/data";
+import { runSync } from "../lib/sync";
 import { useAuth } from "../context/AuthContext";
 
 const Dashboard = () => {
@@ -31,53 +32,21 @@ const Dashboard = () => {
     resolver: zodResolver(projectFormSchema),
   });
 
-  // Fetch projects and calculate progress
+  // Fetch projects from IndexedDB; when online trigger sync then refetch
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
 
     const fetchProjects = async () => {
       try {
         setLoading(true);
         setError("");
-
-        // Fetch projects
-        const { data: projects, error: projectsError } = await supabase
-          .from("projects")
-          .select("*")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false });
-
-        if (projectsError) throw projectsError;
-
-        // Fetch tasks for each project and calculate progress
-        const projectsWithProgress = await Promise.all(
-          (projects || []).map(async (project) => {
-            const { data: tasks, error: tasksError } = await supabase
-              .from("tasks")
-              .select("id, completed")
-              .eq("project_id", project.id);
-
-            if (tasksError) {
-              console.error("Error fetching tasks:", tasksError);
-              return { ...project, progress: 0 };
-            }
-
-            const totalTasks = tasks?.length || 0;
-            const completedTasks =
-              tasks?.filter((task) => task.completed).length || 0;
-            const progress =
-              totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
-
-            return {
-              ...project,
-              projectTitle: project.title,
-              dueDate: project.due_date,
-              progress,
-            };
-          })
-        );
-
-        setProjectData(projectsWithProgress);
+        let list = await getProjects(user.id);
+        setProjectData(list);
+        if (navigator.onLine) {
+          await runSync(user.id);
+          list = await getProjects(user.id);
+          setProjectData(list);
+        }
       } catch (err) {
         console.error("Error fetching projects:", err);
         setError(err.message || "Failed to load projects");
@@ -87,30 +56,19 @@ const Dashboard = () => {
     };
 
     fetchProjects();
-  }, [user]);
+  }, [user?.id]);
 
   const onSubmit = async (data) => {
-    if (!user) return;
+    if (!user?.id) return;
 
     setIsSubmitting(true);
     setError("");
 
     try {
-      const { data: newProject, error: insertError } = await supabase
-        .from("projects")
-        .insert([
-          {
-            user_id: user.id,
-            title: data.projectTitle,
-            due_date: data.dueDate,
-          },
-        ])
-        .select()
-        .single();
-
-      if (insertError) throw insertError;
-
-      // Add to local state with progress 0
+      const newProject = await createProject(user.id, {
+        title: data.projectTitle,
+        due_date: data.dueDate,
+      });
       setProjectData((prev) => [
         {
           ...newProject,
@@ -120,9 +78,8 @@ const Dashboard = () => {
         },
         ...prev,
       ]);
-
-    setProjectFormModal(false);
-    reset();
+      setProjectFormModal(false);
+      reset();
     } catch (err) {
       console.error("Error creating project:", err);
       setError(err.message || "Failed to create project");
@@ -133,21 +90,10 @@ const Dashboard = () => {
 
   const handleDelete = async (id, e) => {
     e.stopPropagation();
-    
-    if (!confirm("Are you sure you want to delete this project?")) {
-      return;
-    }
-
+    if (!confirm("Are you sure you want to delete this project?")) return;
     try {
-      const { error: deleteError } = await supabase
-        .from("projects")
-        .delete()
-        .eq("id", id);
-
-      if (deleteError) throw deleteError;
-
-      // Remove from local state
-    setProjectData((prev) => prev.filter((project) => project.id !== id));
+      await deleteProject(id, user?.id);
+      setProjectData((prev) => prev.filter((project) => project.id !== id));
     } catch (err) {
       console.error("Error deleting project:", err);
       setError(err.message || "Failed to delete project");
